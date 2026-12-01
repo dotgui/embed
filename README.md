@@ -44,7 +44,7 @@ to the bundled Inter.
 
 <!-- widget: fixed canvas, controls, dot grid -->
 <gui-embed src="hero.gui" style="width:360px;height:460px"
-           zoom download copy mode-switch grid></gui-embed>
+           zoom download copy mode-switch page-switch grid></gui-embed>
 ```
 
 **Sizing (CSS):**
@@ -61,6 +61,17 @@ to the bundled Inter.
 | `download` | off | download the `.gui` file |
 | `copy` | off | copy the `.guix` markup to the clipboard |
 | `mode-switch` | off | mode dropdown — only when the file declares >1 mode |
+| `page-switch` | off | page dropdown — only when the package holds >1 page |
+
+**Pages:** a package may hold several documents and a library (RFC-0042). The first
+page shows by default; `page="settings.guix"` shows another (`el.pages` lists them,
+`el.page` reads or sets the one on show).
+
+**Errors:** a document that can't be drawn gets an opaque, scrollable `.gui-embed-error`
+note over the stage. Repeats are dropped, undeclared tokens and text styles are folded
+into one line each, and the list stops at 8 lines. Its styles are inline without
+`!important`, so a host stylesheet can restyle `.gui-embed-error`,
+`.gui-embed-error-title`, `.gui-embed-error-list` and `.gui-embed-error-more`.
 
 Default render mode comes from the file (RFC-0037 `<modes>`). Theme the grid with
 `--gui-embed-bg`, `--gui-embed-dot`, `--gui-embed-dot-gap`.
