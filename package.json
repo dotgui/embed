@@ -1,7 +1,7 @@
 {
   "name": "@dotgui/embed",
-  "version": "0.4.0",
-  "description": "Drop-in browser player that renders .gui files anywhere \u2014 one CDN script. Drawn by @dotgui/render, the Rust renderer as WebAssembly.",
+  "version": "0.4.1",
+  "description": "Drop-in browser player that renders .gui files anywhere — one CDN script. Drawn by @dotgui/render, the Rust renderer as WebAssembly.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/gui-embed.esm.js",
@@ -24,7 +24,8 @@
   "scripts": {
     "build": "bun run build.ts",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "bun run build.ts"
+    "prepublishOnly": "bun run build.ts",
+    "test": "bun test"
   },
   "keywords": [
     "dotgui",

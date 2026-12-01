@@ -14,10 +14,15 @@
  * WebAssembly, in a worker. This element only places it — center-center,
  * scaled to fit — and adds the player around it. Controls are individual
  * boolean attributes — present = on. `zoom` defaults on (it is a player);
- * `download`, `copy`, `mode-switch` default off.
+ * `download`, `copy`, `mode-switch`, `page-switch` default off.
+ *
+ * A package may hold several documents and a library (RFC-0042). The first
+ * page shows by default; `page="name"` picks another, and `page-switch` adds
+ * a page dropdown to the controls.
  */
-import type { GuiCanvas, ModeAxis, RenderDetail } from '@dotgui/render/canvas'
+import type { GuiCanvas, GuiPage, ModeAxis, RenderDetail } from '@dotgui/render/canvas'
 import { pack } from '@dotgui/kit/package'
+import { summarizeError } from './error-message'
 
 const TAG = 'gui-embed'
 
@@ -43,9 +48,11 @@ export class GuiEmbedElement extends HTMLElement {
   /** True once the user pans/zooms — stops auto-fit from snapping their view back. */
   private _userZoomed = false
   private _settle: ReturnType<typeof setTimeout> | null = null
+  /** The page the controls were built for, to rebuild them when another page draws. */
+  private _controlsPage: string | null = null
 
   static get observedAttributes() {
-    return ['src']
+    return ['src', 'page']
   }
 
   connectedCallback() {
@@ -59,12 +66,37 @@ export class GuiEmbedElement extends HTMLElement {
   }
 
   attributeChangedCallback(name: string) {
-    if (name === 'src' && this._stage) void this._load()
+    if (!this._stage) return
+    if (name === 'src') void this._load()
+    else if (name === 'page') this._showPage(this.getAttribute('page'))
   }
 
   /** The `<gui-canvas>` drawing the file. */
   get canvas(): GuiCanvas {
     return this._canvas
+  }
+
+  /** The package's pages in order: its documents, then the library's own page. Empty for bare markup. */
+  get pages(): GuiPage[] {
+    return this._canvas?.pages ?? []
+  }
+
+  /** The page on show, or null for bare markup. Set it, or the `page` attribute, to show another. */
+  get page(): string | null {
+    return this._canvas?.page ?? null
+  }
+
+  set page(name: string | null) {
+    if (name == null) this.removeAttribute('page')
+    else this.setAttribute('page', name)
+  }
+
+  /** Shows a page by name. An unknown name, or none, leaves the page on show. */
+  private _showPage(name: string | null) {
+    if (!name || name === this._canvas.page) return
+    if (!this._canvas.pages.some((page) => page.name === name)) return
+    this._userZoomed = false
+    this._canvas.page = name
   }
 
   // ── DOM scaffold ──────────────────────────────────────────────────────────
@@ -142,6 +174,7 @@ export class GuiEmbedElement extends HTMLElement {
         this._bytes = new Uint8Array(await response.arrayBuffer())
         this._markup = ''
         await this._canvas.loadBytes(this._bytes)
+        this._showPage(this.getAttribute('page'))
       } else {
         // Inline content lives in a <script type="application/gui"> child — raw
         // text the HTML parser never mangles (so `<col>`/`<img>` survive).
@@ -164,21 +197,60 @@ export class GuiEmbedElement extends HTMLElement {
     }
   }
 
+  /**
+   * Covers the stage with a readable note. Opaque, so the last good render is
+   * not mistaken for this document; scrollable, for long reports. The styles
+   * are inline but plain (no `!important`), so a host can restyle
+   * `.gui-embed-error` and its parts.
+   */
   private _fail(message: string) {
     let note = this.querySelector(':scope > .gui-embed-error') as HTMLDivElement | null
     if (!note) {
       note = document.createElement('div')
       note.className = 'gui-embed-error'
-      note.style.cssText =
-        'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:13px system-ui;color:#c00;padding:12px;text-align:center'
+      note.setAttribute('role', 'alert')
+      note.style.cssText = [
+        'position:absolute;inset:0;z-index:1;overflow:auto;box-sizing:border-box',
+        'display:flex;padding:16px',
+        'background:var(--gui-embed-bg, #fafaf8)',
+        'font:13px/1.45 system-ui,sans-serif;color:#333',
+      ].join(';')
       this.appendChild(note)
     }
-    note.textContent = message
+    const { lines, more } = summarizeError(message)
+    const body = document.createElement('div')
+    body.className = 'gui-embed-error-body'
+    // margin:auto centers a short note and still lets a long one scroll from the top.
+    body.style.cssText = 'margin:auto;max-width:56ch;text-align:left'
+    const title = document.createElement('div')
+    title.className = 'gui-embed-error-title'
+    title.style.cssText = 'font-weight:600;color:#c00;margin-bottom:6px'
+    title.textContent = "This design can't be drawn"
+    body.appendChild(title)
+    const list = document.createElement('ul')
+    list.className = 'gui-embed-error-list'
+    list.style.cssText = 'margin:0;padding-left:18px;overflow-wrap:anywhere'
+    for (const line of lines) {
+      const item = document.createElement('li')
+      item.textContent = line
+      list.appendChild(item)
+    }
+    if (more) {
+      const item = document.createElement('li')
+      item.className = 'gui-embed-error-more'
+      item.style.cssText = 'list-style:none;margin-left:-18px;color:#777'
+      item.textContent = `and ${more} more`
+      list.appendChild(item)
+    }
+    body.appendChild(list)
+    note.replaceChildren(body)
   }
 
   /** A frame arrived: size the host on the first, and keep the view fitted. */
   private _rendered(detail: RenderDetail) {
     this.querySelector(':scope > .gui-embed-error')?.remove()
+    // Another page brings its own modes: the controls follow it.
+    if (this._canvas.page !== this._controlsPage) this._buildControls()
     const first = !this._size || this._size.width !== detail.width || this._size.height !== detail.height
     this._size = { width: detail.width, height: detail.height }
     if (!first) return
@@ -283,9 +355,15 @@ export class GuiEmbedElement extends HTMLElement {
   private _buildControls() {
     const bar = this._bar
     bar.innerHTML = ''
+    this._controlsPage = this._canvas.page
 
     if (this.getAttribute('zoom') !== 'false') {
       bar.appendChild(this._btn('Fit', 'Reset zoom', () => this.fit()))
+    }
+
+    const pages = this._canvas.pages
+    if (this.hasAttribute('page-switch') && pages.length > 1) {
+      bar.appendChild(this._pageSelect(pages))
     }
 
     const modes = this._canvas.modes
@@ -321,19 +399,39 @@ export class GuiEmbedElement extends HTMLElement {
     return b
   }
 
-  private _modeSelect(axis: string, mode: ModeAxis): HTMLSelectElement {
+  private _select(title: string): HTMLSelectElement {
     const sel = document.createElement('select')
-    sel.title = `Mode: ${axis}`
+    sel.title = title
     sel.style.cssText = ['all:unset;cursor:pointer;font:600 12px/1 system-ui', 'color:#fff;padding:6px 9px;border-radius:5px'].join(';')
-    const current = this._canvas.mode[axis] ?? mode.default
-    for (const value of mode.values) {
-      const opt = document.createElement('option')
-      opt.value = value
-      opt.textContent = value
-      opt.style.color = '#000'
-      if (value === current) opt.selected = true
-      sel.appendChild(opt)
+    return sel
+  }
+
+  private _option(value: string, label: string, selected: boolean): HTMLOptionElement {
+    const opt = document.createElement('option')
+    opt.value = value
+    opt.textContent = label
+    opt.style.color = '#000'
+    if (selected) opt.selected = true
+    return opt
+  }
+
+  private _pageSelect(pages: GuiPage[]): HTMLSelectElement {
+    const sel = this._select('Page')
+    sel.className = 'gui-embed-pages'
+    const current = this._canvas.page
+    for (const page of pages) {
+      const label = page.library ? 'Library' : page.name.replace(/\.guix$/, '')
+      sel.appendChild(this._option(page.name, label, page.name === current))
     }
+    // Through the attribute, so `page` always says what is on show.
+    sel.addEventListener('change', () => this.setAttribute('page', sel.value))
+    return sel
+  }
+
+  private _modeSelect(axis: string, mode: ModeAxis): HTMLSelectElement {
+    const sel = this._select(`Mode: ${axis}`)
+    const current = this._canvas.mode[axis] ?? mode.default
+    for (const value of mode.values) sel.appendChild(this._option(value, value, value === current))
     // The renderer switches via tokens; the markup is unchanged.
     sel.addEventListener('change', () => this._canvas.setMode(axis, sel.value))
     return sel
