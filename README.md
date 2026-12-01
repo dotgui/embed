@@ -104,3 +104,21 @@ bun run typecheck
 `dist/gui-embed.js` is the player (~30 KB); the renderer's worker, WebAssembly (~1.6 MB
 gzipped) and fonts sit beside it in `dist/` and load on first use, off the main thread.
 The worker can be on another origin, so any CDN works. Demo: `embed/demo/index.html`.
+
+## Releasing
+
+Bump `version` in `package.json`, publish to npm, then release that same version. Tag that version and push the tag:
+
+```sh
+git tag -a vX.Y.Z -m "One-sentence summary of what changed.
+
+Details…" && git push origin vX.Y.Z
+```
+
+The tag push runs [`.github/workflows/release.yml`](.github/workflows/release.yml),
+which creates a GitHub Release titled `@dotgui/embed X.Y.Z` with the tag message as its notes
+(`Co-Authored-By:` lines dropped; a lightweight tag uses the commit message).
+Keep the first paragraph to one plain-English sentence: the dotgui.org release
+banner shows the Release title plus that sentence. Tags containing `-`
+(`v1.0.0-beta.1`) become prereleases, and a tag that already has a Release is
+left alone.
